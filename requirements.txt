@@ -1,0 +1,24 @@
+# Data processing
+pandas==2.3.3
+numpy==2.5.5
+pyarrow==26.0.1
+
+# Database connectivity
+SQLAlchemy==2.1.9
+PyMySQL==1.2.4
+psycopg2-binary==2.9.13
+
+# AWS
+boto3==1.44.13
+
+# Environment configuration
+python-dotenv==1.2.4
+
+# Big data processing
+pyspark==4.3.0
+
+# HTTP requests
+requests==2.34.2
+
+# Testing
+pytest==9.2.0

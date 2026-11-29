@@ -1,0 +1,58 @@
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+
+# Data files
+data/raw/*
+data/processed/*
+data/curated/*
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+# AWS credentials and private keys
+.aws/
+*.pem
+*.key
+
+# Airflow generated logs
+airflow/logs/
+
+# Power BI binary reports (keep locally)
+*.pbix
+
+# Generated Spark output and metadata
+data/curated/
+
+# Local backup files
+*.bak
+*.backup
+*.backup.py.disabled
+
+# Local AWS Athena request configurations
+athena-*-request.json
+athena-result-config.json
+athena-workgroup-config.json

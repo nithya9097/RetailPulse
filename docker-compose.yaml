@@ -1,0 +1,35 @@
+﻿
+services:
+  airflow:
+    image: apache/airflow:3.1.5
+    container_name: retailpulse-airflow
+    command: standalone
+    ports:
+      - "8080:8080"
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AWS_PROFILE: ${AWS_PROFILE:-default}
+      AWS_DEFAULT_REGION: ap-southeast-2
+      AWS_SHARED_CREDENTIALS_FILE: /home/airflow/.aws/credentials
+      MYSQL_HOST: host.docker.internal
+      POSTGRES_HOST: host.docker.internal
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/logs:/opt/airflow/logs
+      - ./airflow/plugins:/opt/airflow/plugins
+      - ./airflow/config:/opt/airflow/config
+      - ./:/opt/airflow/retailpulse
+      - "${USERPROFILE}/.aws:/home/airflow/.aws:ro"
+    restart: unless-stopped
+
+  spark:
+    image: apache/spark:4.3.0-python3
+    container_name: retailpulse-spark
+    working_dir: /opt/retailpulse
+    command: ["python3", "/opt/retailpulse/scripts/spark_service.py"]
+    environment:
+      SPARK_LOCAL_IP: 127.0.0.1
+    volumes:
+      - ./:/opt/retailpulse
+    restart: unless-stopped
