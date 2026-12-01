@@ -56,3 +56,13 @@ data/curated/
 athena-*-request.json
 athena-result-config.json
 athena-workgroup-config.json
+
+# Local README and source backups
+README_before_Olist_update.md
+*.pre_versioning_backup
+
+# Generated AWS Glue and IAM files
+glue_olist_database.json
+glue_olist_sales_fact_table.json
+olist_delete_permission.json
+retailpulse_combined_policy.json
