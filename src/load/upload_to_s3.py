@@ -1,71 +1,293 @@
 
-import boto3
+from datetime import datetime, timezone
 from pathlib import Path
 
+import boto3
 
-# Project configuration
+
+# --------------------------------------------------
+# PROJECT CONFIGURATION
+# --------------------------------------------------
+
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 
 BUCKET_NAME = "retailpulse-data-lake-223663280699"
 AWS_REGION = "ap-southeast-2"
 
-PARQUET_PREFIX = "curated/parquet/sales_fact/"
+PARQUET_BASE_PREFIX = (
+    "curated/parquet/olist_sales_fact_runs/"
+)
 
 PARQUET_DIR = (
-    PROJECT_DIR / "data" / "curated" / "parquet" / "sales_fact"
+    PROJECT_DIR
+    / "data"
+    / "curated"
+    / "parquet"
+    / "sales_fact"
 )
 
 
+# --------------------------------------------------
+# OLIST CSV FILE MAPPING
+# --------------------------------------------------
+
+FILES_TO_UPLOAD = {
+
+    # Original Olist source datasets
+    "data/raw/olist/olist_customers_dataset.csv":
+        "raw/olist/olist_customers_dataset.csv",
+
+    "data/raw/olist/olist_geolocation_dataset.csv":
+        "raw/olist/olist_geolocation_dataset.csv",
+
+    "data/raw/olist/olist_orders_dataset.csv":
+        "raw/olist/olist_orders_dataset.csv",
+
+    "data/raw/olist/olist_order_items_dataset.csv":
+        "raw/olist/olist_order_items_dataset.csv",
+
+    "data/raw/olist/olist_order_payments_dataset.csv":
+        "raw/olist/olist_order_payments_dataset.csv",
+
+    "data/raw/olist/olist_order_reviews_dataset.csv":
+        "raw/olist/olist_order_reviews_dataset.csv",
+
+    "data/raw/olist/olist_products_dataset.csv":
+        "raw/olist/olist_products_dataset.csv",
+
+    "data/raw/olist/olist_sellers_dataset.csv":
+        "raw/olist/olist_sellers_dataset.csv",
+
+    "data/raw/olist/product_category_name_translation.csv":
+        "raw/olist/product_category_name_translation.csv",
+
+    # Extracted MySQL datasets
+    "data/processed/raw_extract/mysql/customers.csv":
+        "processed/raw_extract/mysql/customers.csv",
+
+    "data/processed/raw_extract/mysql/orders.csv":
+        "processed/raw_extract/mysql/orders.csv",
+
+    "data/processed/raw_extract/mysql/order_items.csv":
+        "processed/raw_extract/mysql/order_items.csv",
+
+    "data/processed/raw_extract/mysql/order_payments.csv":
+        "processed/raw_extract/mysql/order_payments.csv",
+
+    "data/processed/raw_extract/mysql/order_reviews.csv":
+        "processed/raw_extract/mysql/order_reviews.csv",
+
+    # Extracted PostgreSQL datasets
+    "data/processed/raw_extract/postgres/products.csv":
+        "processed/raw_extract/postgres/products.csv",
+
+    "data/processed/raw_extract/postgres/sellers.csv":
+        "processed/raw_extract/postgres/sellers.csv",
+
+    "data/processed/raw_extract/postgres/geolocation_clean.csv":
+        "processed/raw_extract/postgres/geolocation_clean.csv",
+
+    "data/processed/raw_extract/postgres/product_category_name_translation.csv":
+        "processed/raw_extract/postgres/product_category_name_translation.csv",
+
+    # Cleaned MySQL datasets
+    "data/processed/cleaned/mysql/customers.csv":
+        "processed/cleaned/mysql/customers.csv",
+
+    "data/processed/cleaned/mysql/orders.csv":
+        "processed/cleaned/mysql/orders.csv",
+
+    "data/processed/cleaned/mysql/order_items.csv":
+        "processed/cleaned/mysql/order_items.csv",
+
+    "data/processed/cleaned/mysql/order_payments.csv":
+        "processed/cleaned/mysql/order_payments.csv",
+
+    "data/processed/cleaned/mysql/order_reviews.csv":
+        "processed/cleaned/mysql/order_reviews.csv",
+
+    # Cleaned PostgreSQL datasets
+    "data/processed/cleaned/postgres/products.csv":
+        "processed/cleaned/postgres/products.csv",
+
+    "data/processed/cleaned/postgres/sellers.csv":
+        "processed/cleaned/postgres/sellers.csv",
+
+    "data/processed/cleaned/postgres/geolocation_clean.csv":
+        "processed/cleaned/postgres/geolocation_clean.csv",
+
+    "data/processed/cleaned/postgres/product_category_name_translation.csv":
+        "processed/cleaned/postgres/product_category_name_translation.csv",
+
+    # Curated sales fact
+    "data/curated/sales_fact.csv":
+        "curated/sales/olist_sales_fact.csv",
+}
+
+
+# --------------------------------------------------
+# HELPER: VERIFY UPLOADED PARQUET FILES
+# --------------------------------------------------
+
+def verify_parquet_uploads(s3, uploaded_keys):
+
+    print("\nVerifying uploaded Parquet objects...")
+
+    verified_count = 0
+
+    for key in uploaded_keys:
+
+        response = s3.head_object(
+            Bucket=BUCKET_NAME,
+            Key=key
+        )
+
+        if response["ContentLength"] <= 0:
+
+            raise RuntimeError(
+                f"Uploaded Parquet object is empty: {key}"
+            )
+
+        verified_count += 1
+
+    print(
+        f"Verified Parquet objects: "
+        f"{verified_count}/{len(uploaded_keys)}"
+    )
+
+    return verified_count
+
+
+# --------------------------------------------------
+# MAIN UPLOAD FUNCTION
+# --------------------------------------------------
+
 def upload_to_s3():
 
-    print("\n" + "=" * 60)
-    print("       RETAILPULSE - S3 DATA LAKE UPLOAD")
-    print("=" * 60)
+    print("\n" + "=" * 65)
+    print("RETAILPULSE - OLIST S3 DATA LAKE UPLOAD")
+    print("=" * 65)
 
-    s3 = boto3.client("s3", region_name=AWS_REGION)
+    # --------------------------------------------------
+    # 1. VALIDATE LOCAL CSV FILES
+    # --------------------------------------------------
 
-    files_to_upload = {
-        # Raw MySQL datasets
-        "data/raw/customers.csv": "raw/mysql/customers.csv",
-        "data/raw/orders.csv": "raw/mysql/orders.csv",
-        "data/raw/order_items.csv": "raw/mysql/order_items.csv",
+    print("\nChecking local CSV files...")
 
-        # Raw PostgreSQL datasets
-        "data/raw/suppliers.csv": "raw/postgresql/suppliers.csv",
-        "data/raw/products.csv": "raw/postgresql/products.csv",
-        "data/raw/inventory.csv": "raw/postgresql/inventory.csv",
+    missing_files = []
 
-        # Processed datasets
-        "data/processed/customers.csv": "processed/customers.csv",
-        "data/processed/orders.csv": "processed/orders.csv",
-        "data/processed/order_items.csv": "processed/order_items.csv",
-        "data/processed/suppliers.csv": "processed/suppliers.csv",
-        "data/processed/products.csv": "processed/products.csv",
-        "data/processed/inventory.csv": "processed/inventory.csv",
+    for local_path in FILES_TO_UPLOAD:
 
-        # Curated CSV dataset
-        "data/curated/sales_fact.csv": "curated/sales/sales_fact.csv",
-    }
+        source_file = PROJECT_DIR / local_path
 
-    uploaded_count = 0
-    parquet_uploaded = 0
+        if not source_file.is_file():
+
+            missing_files.append(local_path)
+
+    if missing_files:
+
+        print("\nMissing local files:")
+
+        for file in missing_files:
+            print(" -", file)
+
+        raise FileNotFoundError(
+            "Upload stopped because configured CSV files are missing."
+        )
+
+    print(
+        f"All configured CSV files are available: "
+        f"{len(FILES_TO_UPLOAD)}"
+    )
+
+    # --------------------------------------------------
+    # 2. VALIDATE LOCAL PARQUET FILES
+    # --------------------------------------------------
+
+    if not PARQUET_DIR.is_dir():
+
+        raise FileNotFoundError(
+            f"Parquet directory not found: {PARQUET_DIR}"
+        )
+
+    parquet_files = sorted(
+        PARQUET_DIR.rglob("*.parquet")
+    )
+
+    if not parquet_files:
+
+        raise FileNotFoundError(
+            "No Parquet files found."
+        )
+
+    for file in parquet_files:
+
+        if file.stat().st_size == 0:
+
+            raise RuntimeError(
+                f"Empty local Parquet file: {file}"
+            )
+
+    print(
+        "Local Parquet files:",
+        len(parquet_files)
+    )
+
+    # --------------------------------------------------
+    # 3. INITIALIZE S3 CLIENT
+    # --------------------------------------------------
+
+    s3 = boto3.client(
+        "s3",
+        region_name=AWS_REGION
+    )
+
+    s3.head_bucket(
+        Bucket=BUCKET_NAME
+    )
+
+    print("\nS3 bucket access verified.")
+    print("Bucket:", BUCKET_NAME)
+    print("Region:", AWS_REGION)
+
+    # --------------------------------------------------
+    # 4. CREATE UNIQUE PARQUET RUN PREFIX
+    # --------------------------------------------------
+
+    run_id = datetime.now(timezone.utc).strftime(
+        "run_%Y%m%dT%H%M%SZ"
+    )
+
+    parquet_prefix = (
+        PARQUET_BASE_PREFIX
+        + run_id
+        + "/"
+    )
+
+    print("\nParquet run folder:")
+    print(parquet_prefix)
+
+    # --------------------------------------------------
+    # 5. INITIALIZE COUNTERS
+    # --------------------------------------------------
+
+    uploaded_csv = 0
+    uploaded_parquet = 0
+
     failed_files = []
+    uploaded_parquet_keys = []
 
     # --------------------------------------------------
-    # 1. Upload CSV files
+    # 6. UPLOAD CSV FILES
     # --------------------------------------------------
 
-    print("\nUploading CSV files...")
+    print("\nUploading Olist CSV datasets...")
 
-    for local_path, s3_key in files_to_upload.items():
+    for local_path, s3_key in FILES_TO_UPLOAD.items():
 
         source_file = PROJECT_DIR / local_path
 
         try:
-            if not source_file.is_file():
-                raise FileNotFoundError(
-                    f"Local file not found: {source_file}"
-                )
 
             s3.upload_file(
                 str(source_file),
@@ -73,58 +295,23 @@ def upload_to_s3():
                 s3_key
             )
 
-            uploaded_count += 1
+            uploaded_csv += 1
 
-            print(f"UPLOADED: {local_path}")
-            print(f"S3: s3://{BUCKET_NAME}/{s3_key}")
+            print("UPLOADED:", local_path)
+            print("S3 KEY:", s3_key)
 
         except Exception as error:
+
             failed_files.append(local_path)
-            print(f"FAILED: {local_path}")
-            print(f"Reason: {error}")
+
+            print("FAILED:", local_path)
+            print("Reason:", error)
 
     # --------------------------------------------------
-    # 2. Validate local Parquet output
+    # 7. UPLOAD PARQUET FILES
     # --------------------------------------------------
 
-    print("\nValidating local Parquet output...")
-
-    if not PARQUET_DIR.is_dir():
-        raise FileNotFoundError(
-            f"Parquet directory not found: {PARQUET_DIR}"
-        )
-
-    parquet_files = sorted(PARQUET_DIR.rglob("*.parquet"))
-
-    if not parquet_files:
-        raise FileNotFoundError(
-            f"No Parquet files found in: {PARQUET_DIR}"
-        )
-
-    expected_keys = set()
-
-    for parquet_file in parquet_files:
-
-        if parquet_file.stat().st_size == 0:
-            raise RuntimeError(
-                f"Empty Parquet file: {parquet_file}"
-            )
-
-        relative_path = parquet_file.relative_to(
-            PARQUET_DIR
-        ).as_posix()
-
-        expected_keys.add(PARQUET_PREFIX + relative_path)
-
-    print("Local Parquet files:", len(parquet_files))
-
-    # --------------------------------------------------
-    # 3. Upload current Parquet files
-    # --------------------------------------------------
-
-    print("\nUploading current Parquet files...")
-
-    parquet_upload_failed = False
+    print("\nUploading Olist Parquet files...")
 
     for parquet_file in parquet_files:
 
@@ -132,110 +319,116 @@ def upload_to_s3():
             PARQUET_DIR
         ).as_posix()
 
-        s3_key = PARQUET_PREFIX + relative_path
+        s3_key = parquet_prefix + relative_path
 
         try:
+
             s3.upload_file(
                 str(parquet_file),
                 BUCKET_NAME,
                 s3_key
             )
 
-            parquet_uploaded += 1
+            uploaded_parquet += 1
 
-            print(f"UPLOADED PARQUET: {parquet_file.name}")
-            print(f"S3: s3://{BUCKET_NAME}/{s3_key}")
+            uploaded_parquet_keys.append(s3_key)
+
+            print(
+                "UPLOADED PARQUET:",
+                relative_path
+            )
 
         except Exception as error:
-            parquet_upload_failed = True
+
             failed_files.append(str(parquet_file))
 
-            print(f"PARQUET UPLOAD FAILED: {parquet_file}")
+            print(
+                "PARQUET UPLOAD FAILED:",
+                relative_path
+            )
+
             print("Reason:", error)
 
     # --------------------------------------------------
-    # 4. Remove obsolete Parquet objects
+    # 8. VERIFY UPLOADED PARQUET FILES
     # --------------------------------------------------
 
-    deleted_count = 0
+    verified_count = 0
 
-    if not parquet_upload_failed:
+    if failed_files:
 
-        print("\nChecking for obsolete S3 Parquet files...")
-
-        try:
-            paginator = s3.get_paginator("list_objects_v2")
-
-            existing_keys = []
-
-            for page in paginator.paginate(
-                Bucket=BUCKET_NAME,
-                Prefix=PARQUET_PREFIX
-            ):
-                for obj in page.get("Contents", []):
-
-                    key = obj["Key"]
-
-                    if (
-                        key.endswith(".parquet")
-                        and key not in expected_keys
-                    ):
-                        existing_keys.append(key)
-
-            print("Obsolete Parquet files found:", len(existing_keys))
-
-            for key in existing_keys:
-
-                try:
-                    s3.delete_object(
-                        Bucket=BUCKET_NAME,
-                        Key=key
-                    )
-
-                    deleted_count += 1
-                    print("DELETED OBSOLETE:", key)
-
-                except Exception as error:
-                    failed_files.append(key)
-                    print("DELETE FAILED:", key)
-                    print("Reason:", error)
-
-        except Exception as error:
-            failed_files.append("Parquet cleanup")
-            print("PARQUET CLEANUP FAILED:", error)
-
-    else:
         print(
-            "\nWARNING: Parquet upload failed. "
-            "Skipping cleanup to preserve existing S3 data."
+            "\nUpload failures detected. "
+            "Skipping Parquet verification."
         )
 
+    else:
+
+        verified_count = verify_parquet_uploads(
+            s3,
+            uploaded_parquet_keys
+        )
+
+        if verified_count != len(parquet_files):
+
+            raise RuntimeError(
+                "Parquet verification count does not match "
+                "the number of local files."
+            )
+
     # --------------------------------------------------
-    # 5. Final report
+    # 9. FINAL REPORT
     # --------------------------------------------------
 
-    print("\n" + "=" * 60)
-    print("S3 UPLOAD SUMMARY")
-    print("=" * 60)
+    print("\n" + "=" * 65)
+    print("OLIST S3 UPLOAD SUMMARY")
+    print("=" * 65)
 
     print(
         f"CSV files uploaded: "
-        f"{uploaded_count}/{len(files_to_upload)}"
+        f"{uploaded_csv}/{len(FILES_TO_UPLOAD)}"
     )
 
-    print(f"Parquet files uploaded: {parquet_uploaded}")
-    print(f"Obsolete Parquet files deleted: {deleted_count}")
-    print(f"Total failures: {len(failed_files)}")
+    print(
+        f"Parquet files uploaded: "
+        f"{uploaded_parquet}/{len(parquet_files)}"
+    )
+
+    print(
+        f"Parquet files verified: "
+        f"{verified_count}/{len(uploaded_parquet_keys)}"
+    )
+
+    print(
+        "Failed uploads:",
+        len(failed_files)
+    )
+
+    print("\nParquet S3 location:")
+
+    print(
+        f"s3://{BUCKET_NAME}/{parquet_prefix}"
+    )
 
     if failed_files:
-        print("Failed operations:", failed_files)
+
+        print("\nFailed files:")
+
+        for file in failed_files:
+            print(" -", file)
+
         raise RuntimeError(
-            "One or more S3 upload or cleanup operations failed!"
+            "One or more S3 uploads failed."
         )
 
     print("\nOVERALL STATUS: PASSED")
-    print("=" * 60)
+    print("=" * 65)
 
+
+# --------------------------------------------------
+# SCRIPT ENTRY POINT
+# --------------------------------------------------
 
 if __name__ == "__main__":
+
     upload_to_s3()

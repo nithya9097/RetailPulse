@@ -5,9 +5,9 @@ from pathlib import Path
 
 def validate_sales_fact():
 
-    print("\n" + "=" * 60)
-    print("       RETAILPULSE - SALES FACT VALIDATION")
-    print("=" * 60)
+    print("\n" + "=" * 65)
+    print("       RETAILPULSE - OLIST SALES FACT VALIDATION")
+    print("=" * 65)
 
     file_path = Path("data/curated/sales_fact.csv")
 
@@ -18,148 +18,293 @@ def validate_sales_fact():
 
     df = pd.read_csv(file_path)
 
+    all_passed = True
+
+    def report_check(name, passed):
+        nonlocal all_passed
+
+        print(
+            f"{name}: {'PASSED' if passed else 'FAILED'}"
+        )
+
+        if not passed:
+            all_passed = False
+
+    # --------------------------------------------------
+    # 1. REQUIRED COLUMN VALIDATION
+    # --------------------------------------------------
+
     required_columns = [
         "order_id",
         "order_item_id",
-        "quantity",
-        "transaction_unit_price",
+        "order_purchase_timestamp",
+        "order_year",
+        "order_month",
+        "order_status",
+        "customer_id",
+        "customer_unique_id",
+        "product_id",
+        "product_category_name_english",
+        "seller_id",
+        "price",
+        "freight_value",
         "line_total",
-        "order_total"
+        "line_total_with_freight"
     ]
 
     missing_columns = [
-        col for col in required_columns if col not in df.columns
+        col for col in required_columns
+        if col not in df.columns
     ]
+
+    print("\n1. COLUMN VALIDATION")
+
+    print("Total columns:", len(df.columns))
+    print("Missing columns:", missing_columns)
+
+    report_check(
+        "Required columns check",
+        len(missing_columns) == 0
+    )
 
     if missing_columns:
         raise ValueError(
             f"Missing required columns: {missing_columns}"
         )
 
-    all_passed = True
+    # --------------------------------------------------
+    # 2. RECORD COUNT VALIDATION
+    # --------------------------------------------------
 
-    # 1. Record count validation
-    expected_records = 7
+    print("\n2. RECORD COUNT VALIDATION")
+
+    expected_records = 112650
     actual_records = len(df)
 
-    print(f"\nRecords found: {actual_records}")
-    print(f"Expected records: {expected_records}")
+    print(f"Expected records: {expected_records:,}")
+    print(f"Actual records: {actual_records:,}")
 
-    record_check = actual_records == expected_records
-    print("Record count check:", "PASSED" if record_check else "FAILED")
+    report_check(
+        "Record count check",
+        actual_records == expected_records
+    )
 
-    if not record_check:
-        all_passed = False
+    # --------------------------------------------------
+    # 3. COMPOSITE KEY DUPLICATE VALIDATION
+    # --------------------------------------------------
 
-    # 2. Duplicate validation
-    duplicates = df["order_item_id"].duplicated().sum()
+    print("\n3. DUPLICATE VALIDATION")
 
-    print(f"\nDuplicate order_item_id values: {duplicates}")
+    duplicates = df.duplicated(
+        subset=["order_id", "order_item_id"]
+    ).sum()
 
-    duplicate_check = duplicates == 0
-    print("Duplicate check:", "PASSED" if duplicate_check else "FAILED")
+    print("Duplicate order-item keys:", duplicates)
 
-    if not duplicate_check:
-        all_passed = False
+    report_check(
+        "Composite key check",
+        duplicates == 0
+    )
 
-    # 3. Required value validation
+    # --------------------------------------------------
+    # 4. REQUIRED VALUE VALIDATION
+    # --------------------------------------------------
+
+    print("\n4. REQUIRED VALUE VALIDATION")
+
     required_values = [
         "order_id",
         "order_item_id",
-        "quantity",
-        "transaction_unit_price",
+        "order_purchase_timestamp",
+        "order_year",
+        "order_month",
+        "order_status",
+        "customer_id",
+        "customer_unique_id",
+        "product_id",
+        "seller_id",
+        "price",
+        "freight_value",
         "line_total",
-        "order_total"
+        "line_total_with_freight"
     ]
 
-    missing_values = df[required_values].isnull().sum().sum()
-
-    print(f"\nMissing required values: {missing_values}")
-
-    null_check = missing_values == 0
-    print(
-        "Required values check:",
-        "PASSED" if null_check else "FAILED"
+    missing_values = int(
+        df[required_values].isnull().sum().sum()
     )
 
-    if not null_check:
-        all_passed = False
+    print("Missing required values:", missing_values)
 
-    # 4. Line total calculation validation
-    calculated_total = (
-        df["quantity"] * df["transaction_unit_price"]
+    report_check(
+        "Required values check",
+        missing_values == 0
     )
 
-    incorrect_totals = (
-        (calculated_total - df["line_total"]).abs() > 0.01
+    # --------------------------------------------------
+    # 5. REVENUE CALCULATION VALIDATION
+    # --------------------------------------------------
+
+    print("\n5. REVENUE CALCULATION VALIDATION")
+
+    incorrect_line_totals = (
+        (df["price"] - df["line_total"]).abs() > 0.01
     ).sum()
 
-    print(f"\nIncorrect line totals: {incorrect_totals}")
-
-    line_total_check = incorrect_totals == 0
-    print(
-        "Line total calculation check:",
-        "PASSED" if line_total_check else "FAILED"
-    )
-
-    if not line_total_check:
-        all_passed = False
-
-    # 5. Order total consistency validation
-    order_summary = df.groupby("order_id").agg(
-        distinct_order_totals=("order_total", "nunique")
-    )
-
-    inconsistent_orders = (
-        order_summary["distinct_order_totals"] > 1
+    incorrect_freight_totals = (
+        (
+            df["price"] + df["freight_value"]
+            - df["line_total_with_freight"]
+        ).abs() > 0.01
     ).sum()
 
+    print("Incorrect item revenue calculations:",
+          incorrect_line_totals)
+
+    print("Incorrect revenue including freight:",
+          incorrect_freight_totals)
+
+    report_check(
+        "Item revenue calculation",
+        incorrect_line_totals == 0
+    )
+
+    report_check(
+        "Freight calculation",
+        incorrect_freight_totals == 0
+    )
+
+    # --------------------------------------------------
+    # 6. NEGATIVE VALUE VALIDATION
+    # --------------------------------------------------
+
+    print("\n6. NUMERIC VALUE VALIDATION")
+
+    negative_prices = (df["price"] < 0).sum()
+    negative_freight = (df["freight_value"] < 0).sum()
+
+    print("Negative item prices:", negative_prices)
+    print("Negative freight values:", negative_freight)
+
+    report_check(
+        "Non-negative price check",
+        negative_prices == 0
+    )
+
+    report_check(
+        "Non-negative freight check",
+        negative_freight == 0
+    )
+
+    # --------------------------------------------------
+    # 7. DATE VALIDATION
+    # --------------------------------------------------
+
+    print("\n7. DATE VALIDATION")
+
+    purchase_dates = pd.to_datetime(
+        df["order_purchase_timestamp"],
+        errors="coerce"
+    )
+
+    invalid_dates = purchase_dates.isna().sum()
+
+    incorrect_years = (
+        purchase_dates.dt.year != df["order_year"]
+    ).sum()
+
+    incorrect_months = (
+        purchase_dates.dt.month != df["order_month"]
+    ).sum()
+
+    print("Invalid purchase dates:", invalid_dates)
+    print("Incorrect order years:", incorrect_years)
+    print("Incorrect order months:", incorrect_months)
+
+    report_check(
+        "Purchase date check",
+        invalid_dates == 0
+    )
+
+    report_check(
+        "Order year check",
+        incorrect_years == 0
+    )
+
+    report_check(
+        "Order month check",
+        incorrect_months == 0
+    )
+
+    # --------------------------------------------------
+    # 8. CATEGORY VALIDATION
+    # --------------------------------------------------
+
+    print("\n8. PRODUCT CATEGORY VALIDATION")
+
+    unknown_categories = (
+        df["product_category_name_english"] == "Unknown"
+    ).sum()
+
+    missing_categories = (
+        df["product_category_name_english"].isna().sum()
+    )
+
+    print("Unknown category records:", unknown_categories)
+    print("Missing category records:", missing_categories)
+
+    report_check(
+        "Category missing-value check",
+        missing_categories == 0
+    )
+
+    # Unknown is an intentional category value,
+    # so it is not treated as a validation failure.
+
+    # --------------------------------------------------
+    # 9. FINAL SALES SUMMARY
+    # --------------------------------------------------
+
+    print("\n9. SALES SUMMARY")
+    print("-" * 65)
+
+    print(f"Total order-item records: {len(df):,}")
+    print(f"Unique orders: {df['order_id'].nunique():,}")
+    print(f"Unique customers: {df['customer_unique_id'].nunique():,}")
+    print(f"Unique products: {df['product_id'].nunique():,}")
+    print(f"Unique sellers: {df['seller_id'].nunique():,}")
+
     print(
-        f"\nOrders with inconsistent order totals: "
-        f"{inconsistent_orders}"
+        f"Total item revenue: "
+        f"{df['line_total'].sum():,.2f}"
     )
 
-    consistency_check = inconsistent_orders == 0
     print(
-        "Order total consistency check:",
-        "PASSED" if consistency_check else "FAILED"
+        f"Total freight value: "
+        f"{df['freight_value'].sum():,.2f}"
     )
 
-    if not consistency_check:
-        all_passed = False
-
-    # 6. Order total reconciliation
-    reconciliation = df.groupby("order_id").agg(
-        line_item_total=("line_total", "sum"),
-        order_total=("order_total", "first")
-    ).reset_index()
-
-    reconciliation["difference"] = (
-        reconciliation["line_item_total"]
-        - reconciliation["order_total"]
-    )
-
-    print("\nORDER TOTAL RECONCILIATION")
-    print("-" * 60)
-    print(reconciliation.to_string(index=False))
-
-    # 7. Overall result
-    print("\n" + "=" * 60)
-    print(f"Total sales records: {len(df)}")
     print(
-        f"Total line-item sales: "
-        f"{df['line_total'].sum():.2f}"
+        f"Total revenue including freight: "
+        f"{df['line_total_with_freight'].sum():,.2f}"
     )
+
+    # --------------------------------------------------
+    # 10. OVERALL VALIDATION RESULT
+    # --------------------------------------------------
+
+    print("\n" + "=" * 65)
 
     if all_passed:
         print("OVERALL STATUS: PASSED")
     else:
         print("OVERALL STATUS: FAILED")
 
-    print("=" * 60)
+    print("=" * 65)
 
     if not all_passed:
-        raise RuntimeError("Sales fact validation failed!")
+        raise RuntimeError(
+            "Olist sales fact validation failed!"
+        )
 
 
 if __name__ == "__main__":

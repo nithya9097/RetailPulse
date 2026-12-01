@@ -3,18 +3,67 @@ import pandas as pd
 from pathlib import Path
 
 
-# Project directories
-RAW_DIR = Path("data/raw")
-PROCESSED_DIR = Path("data/processed")
+RAW_DIR = Path("data/processed/raw_extract")
+CLEANED_DIR = Path("data/processed/cleaned")
 
-failed_datasets = []
+
+# Date columns requiring datetime conversion
+DATE_COLUMNS = {
+    "orders": [
+        "order_purchase_timestamp",
+        "order_approved_at",
+        "order_delivered_carrier_date",
+        "order_delivered_customer_date",
+        "order_estimated_delivery_date"
+    ],
+    "order_items": [
+        "shipping_limit_date"
+    ],
+    "order_reviews": [
+        "review_creation_date",
+        "review_answer_timestamp"
+    ]
+}
+
+
+# ZIP codes must remain strings to preserve leading zeros
+ZIP_DTYPES = {
+    "customers": {
+        "customer_zip_code_prefix": "string"
+    },
+    "sellers": {
+        "seller_zip_code_prefix": "string"
+    },
+    "geolocation_clean": {
+        "geolocation_zip_code_prefix": "string"
+    }
+}
+
+
+DATASETS = {
+    "mysql": [
+        "customers",
+        "orders",
+        "order_items",
+        "order_payments",
+        "order_reviews"
+    ],
+    "postgres": [
+        "products",
+        "sellers",
+        "geolocation_clean",
+        "product_category_name_translation"
+    ]
+}
 
 
 def clean_dataset(df, dataset_name):
 
     print(f"\nCleaning dataset: {dataset_name}")
 
-    # 1. Standardize column names
+    original_rows = len(df)
+
+    # Standardize column names
     df.columns = (
         df.columns
         .str.strip()
@@ -22,73 +71,114 @@ def clean_dataset(df, dataset_name):
         .str.replace(" ", "_")
     )
 
-    # 2. Remove exact duplicate rows
+    # Remove exact duplicate rows only
     before_duplicates = len(df)
     df = df.drop_duplicates()
     duplicates_removed = before_duplicates - len(df)
 
-    # 3. Detect missing values
-    missing_count = int(df.isnull().sum().sum())
+    # Convert configured date columns
+    for column in DATE_COLUMNS.get(dataset_name, []):
 
-    # 4. Convert date columns to datetime
-    for column in df.columns:
-        if column.endswith("_at") or column.endswith("_date"):
+        if column in df.columns:
+
+            original_non_null = df[column].notna().sum()
+
             df[column] = pd.to_datetime(
                 df[column],
                 errors="coerce"
             )
 
-    print(f"Duplicates removed: {duplicates_removed}")
-    print(f"Missing values found: {missing_count}")
-    print(f"Final row count: {len(df)}")
+            invalid_dates = (
+                original_non_null - df[column].notna().sum()
+            )
+
+            if invalid_dates > 0:
+                print(
+                    f"Invalid dates in {column}: "
+                    f"{invalid_dates}"
+                )
+
+    missing_values = int(df.isnull().sum().sum())
+
+    print(f"Original rows: {original_rows:,}")
+    print(f"Duplicates removed: {duplicates_removed:,}")
+    print(f"Missing values preserved: {missing_values:,}")
+    print(f"Final rows: {len(df):,}")
 
     return df
 
 
 def clean_all_datasets():
 
-    PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+    print("\n" + "=" * 65)
+    print("       RETAILPULSE - OLIST DATA CLEANING")
+    print("=" * 65)
 
-    datasets = [
-        "customers",
-        "orders",
-        "order_items",
-        "suppliers",
-        "products",
-        "inventory"
-    ]
+    total_rows = 0
+    failed_datasets = []
 
-    print("\nStarting RetailPulse data cleaning...")
+    for database, datasets in DATASETS.items():
 
-    for dataset in datasets:
+        input_dir = RAW_DIR / database
+        output_dir = CLEANED_DIR / database
 
-        input_file = RAW_DIR / f"{dataset}.csv"
-        output_file = PROCESSED_DIR / f"{dataset}.csv"
+        output_dir.mkdir(parents=True, exist_ok=True)
 
-        if not input_file.exists():
-            print(f"\nFile not found: {input_file}")
-            failed_datasets.append(dataset)
-            continue
+        for dataset in datasets:
 
-        try:
-            df = pd.read_csv(input_file)
+            input_file = input_dir / f"{dataset}.csv"
+            output_file = output_dir / f"{dataset}.csv"
 
-            cleaned_df = clean_dataset(df, dataset)
+            print("\n" + "-" * 65)
+            print(f"Dataset: {database}/{dataset}")
 
-            cleaned_df.to_csv(output_file, index=False)
+            if not input_file.exists():
+                print(f"File not found: {input_file}")
+                failed_datasets.append(dataset)
+                continue
 
-            print(f"Saved: {output_file}")
+            try:
 
-        except Exception as error:
-            print(f"Error cleaning {dataset}: {error}")
-            failed_datasets.append(dataset)
+                dtype_config = ZIP_DTYPES.get(dataset, {})
 
-    print("\nRetailPulse data cleaning completed!")
+                df = pd.read_csv(
+                    input_file,
+                    dtype=dtype_config
+                )
+
+                cleaned_df = clean_dataset(
+                    df,
+                    dataset
+                )
+
+                cleaned_df.to_csv(
+                    output_file,
+                    index=False
+                )
+
+                total_rows += len(cleaned_df)
+
+                print(f"Saved: {output_file}")
+
+            except Exception as error:
+
+                print(f"Cleaning failed: {error}")
+                failed_datasets.append(dataset)
+
+    print("\n" + "=" * 65)
+    print(f"TOTAL CLEANED ROWS: {total_rows:,}")
 
     if failed_datasets:
+
+        print("FAILED DATASETS:", failed_datasets)
+        print("OVERALL STATUS: FAILED")
+
         raise RuntimeError(
-            f"Cleaning failed for datasets: {failed_datasets}"
+            f"Cleaning failed for: {failed_datasets}"
         )
+
+    print("OVERALL STATUS: PASSED")
+    print("=" * 65)
 
 
 if __name__ == "__main__":
