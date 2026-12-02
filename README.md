@@ -536,16 +536,45 @@ A complete manual DAG run was verified with all eight tasks in the
 `success` state. The run also completed the S3 upload and object
 verification.
 
-### 11. Power BI dashboard
 
-The existing Power BI report was originally built using the RetailPulse
-sample dataset.
+### 11. Power BI Dashboard
 
-**Current status:** The report is still connected to the original sample
-dataset. It has not yet been migrated to the Olist sales fact.
+An interactive Power BI dashboard was developed using the curated Olist sales fact dataset containing 112,650 order-item records.
 
-The Olist Power BI dashboard is a planned improvement. The `.pbix` file
-is a local binary artifact and is excluded from Git.
+The dashboard provides insights into Brazilian e-commerce performance, customer behavior, product sales, and delivery operations.
+
+**Dashboard screenshots:**
+
+#### Page 1 – E-Commerce Executive Overview
+
+![Executive Overview](docs/dashboard-screenshots/Olist_RetailPulse_Page1_ExecutiveOverview.png)
+
+#### Page 2 – Customer & Product Analysis
+
+![Customer and Product Analysis](docs/dashboard-screenshots/Olist_RetailPulse_Page2_CustomerProduct.png)
+
+#### Page 3 – Delivery & Operations Analysis
+
+![Delivery and Operations Analysis](docs/dashboard-screenshots/Olist_RetailPulse_Page3_DeliveryOperations.png)
+
+#### Page 4 – About & Data Information
+
+![About and Data Information](docs/dashboard-screenshots/Olist_RetailPulse_Page4_AboutProject.png)
+
+**Dashboard features:**
+- Revenue, freight, orders, customers, products, and sellers KPIs.
+- Monthly revenue and delivery performance trends.
+- Top products, sellers, and customers by revenue.
+- Customer distribution by Brazilian state.
+- Order status and delivery delay analysis.
+- Interactive year, customer state, and order status slicers.
+
+**Download the complete dashboard report:** [RetailPulse Olist Dashboard (PDF)](docs/dashboard-screenshots/RetailPulse_Olist.pdf)
+
+**Tools:** Power BI | DAX | Power Query
+
+The Power BI `.pbix` file is maintained locally and excluded from Git.
+
 
 ## Project Structure
 
